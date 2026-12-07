@@ -1,0 +1,60 @@
+GHID DE MUZEU PENTRU MASINA MECANUM
+===================================
+Camera de pe masina (telefon cu IP Webcam) -> PC-ul recunoaste exponatul -> LLM local (Ollama)
+scrie povestea -> pagina masinii o citeste cu vocea telefonului/PC-ului + subtitrare + jurnal scris.
+
+Ce iti trebuie pe PC:
+  - Python 3.10+  (https://www.python.org/downloads/ , bifeaza "Add python.exe to PATH")
+  - Ollama (il ai deja instalat) - aplicatia trebuie sa fie pornita
+  - PC-ul conectat la ACEEASI retea ca masina si telefoanele (hotspot-ul S24Ultra)
+
+Pasi (o singura data):
+  1. 1_instalare.bat          - instaleaza bibliotecile Python si descarca modelul gemma3:4b
+  2. 2_construieste_baza.bat  - descarca exponatele si calculeaza recunoasterea (30-60 min prima data):
+                                  * ROMANIA: ~250 de exponate din muzee din Romania (MNAR, Brukenthal,
+                                    MNAC etc.) de pe Wikidata, cu descriere din Wikipedia in romana
+                                  * ROMANIA, optional: Europeana (mii de obiecte din muzee romanesti) -
+                                    vezi mai jos cheia gratuita
+                                  * The Met (New York) + Art Institute of Chicago (~2000)
+                                  * exponatele tale din exponate_proprii\
+De fiecare data:
+  3. 3_porneste_ghid.bat      - porneste serverul; in fereastra apare adresa, ex. http://10.91.85.50:8000
+     Daca Windows intreaba de Firewall: Permite accesul (si pe retele Private, si Public).
+
+In pagina masinii (http://10.91.85.113):
+  - in randul "Ghid" scrie adresa serverului si apasa Salveaza (se tine minte)
+  - "Ce e asta?"  -> analizeaza ce vede camera acum si povesteste
+  - "Automat"     -> cand camera vede un exponat nou din baza, povesteste singur
+  - "Voce"        -> citeste cu vocea dispozitivului de pe care e deschisa pagina
+  - "Subtitrari"  -> textul apare pe imagine, propozitie cu propozitie
+  - Limba RO / EN, butonul stop si "Jurnal" (tot ce s-a povestit, scris, cu link la muzeu)
+
+Recunoasterea:
+  - exponat din baza  -> povestea se scrie DOAR din fisa muzeului (fara inventii)
+  - exponat necunoscut -> modelul descrie ce vede si spune ca nu l-a identificat
+  - pragul de recunoastere e in ghid_server.py (PRAG_RECUNOASTERE = 0.80); in jurnal vezi
+    procentul de potrivire si il poti ajusta.
+
+Test fara muzeu: deschide pe laptop o poza cu un tablou din baza (ex. de pe metmuseum.org)
+si indreapta camera masinii spre ecran, apoi apasa "Ce e asta?".
+
+Alt model: in ghid_server.py schimba MODEL (ex. "qwen2.5vl:7b"), apoi: ollama pull qwen2.5vl:7b
+
+Europeana (optional, mult mai multe exponate din Romania):
+  1. Fa-ti cont gratuit si cere o cheie API: https://pro.europeana.eu/page/get-api
+  2. Pune cheia (doar textul ei) intr-un fisier nou: europeana_cheie.txt, langa build_db.py
+  3. Ruleaza din nou 2_construieste_baza.bat (ce era descarcat ramane)
+
+Voce naturala (Piper, vocea Liana):
+  4_voce_naturala.bat, apoi reporneste 3_porneste_ghid.bat. In pagina alege "Voce PC (naturala)".
+
+Intrebari catre ghid (scris + microfon):
+  - Scris: casuta "Intreaba ghidul" din pagina, apoi Enter. Ghidul raspunde despre exponatul
+    povestit ultima data (scrie "Despre: ..." langa casuta) si tine minte ultimele intrebari.
+  - Microfon: ruleaza 5_microfon.bat (recunoastere vorbire Whisper, locala pe PC), reporneste ghidul.
+    Browserul da voie la microfon doar pe pagini sigure (https). Pagina masinii e http, deci o data:
+      Chrome / Edge:  chrome://flags/#unsafely-treat-insecure-origin-as-secure
+      Brave:          brave://flags/#unsafely-treat-insecure-origin-as-secure
+      Samsung/Chrome pe telefon: acelasi chrome://flags
+    scrie in casuta:  http://10.91.85.113   (si http://192.168.4.1 daca folosesti hotspot-ul ESP32)
+    pune Enabled si apasa Relaunch. Apoi butonul 🎤: vorbesti, apesi "Gata", ghidul raspunde cu voce.

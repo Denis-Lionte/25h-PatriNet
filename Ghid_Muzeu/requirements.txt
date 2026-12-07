@@ -1,0 +1,7 @@
+requests
+pillow
+numpy
+torch
+open_clip_torch
+piper-tts
+faster-whisper

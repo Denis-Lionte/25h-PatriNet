@@ -1,0 +1,8 @@
+titlu: Ceasul de perete al bunicului
+autor: necunoscut
+data: aproximativ 1950
+material: lemn de nuc, alama, sticla
+tip: ceas de perete cu pendul
+loc: Romania
+muzeu: Colectia de familie
+descriere: Ceas mecanic cu pendul, intors o data pe saptamana cu o cheita. A stat zeci de ani in sufrageria bunicilor si suna la fiecare ora.

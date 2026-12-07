@@ -1,0 +1,15 @@
+EXPONATE PROPRII
+================
+Aici pui exponatele unui muzeu care nu e in baza (de ex. un muzeu din Suceava) sau obiecte de test.
+
+Pentru fiecare exponat faci un folder (numele folderului = numele exponatului) cu:
+  - 3-10 poze cu exponatul, din unghiuri si lumini diferite (.jpg / .png)
+  - un fisier info.txt, cu randuri de forma  cheie: valoare
+
+Chei recunoscute in info.txt:
+  titlu, autor, data, material, tip, cultura, loc, muzeu, descriere, link
+
+Dupa ce adaugi sau schimbi ceva aici, ruleaza din nou 2_construieste_baza.bat
+(pozele din muzee deja descarcate nu se mai descarca).
+
+Exemplu: folderul Exemplu_Ceas_Bunicul (pune in el cateva poze cu un obiect din casa ca sa testezi).
