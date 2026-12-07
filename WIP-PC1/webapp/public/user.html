@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>User Phone — Remote Control &amp; Patrimony AR</title>
+  <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 14px; }
+    h1 { font-size: 1.2rem; margin: 0 0 10px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input[type="text"] { flex: 1; min-width: 160px; padding: 8px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; }
+    button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 10px 14px; font-size: 0.95rem; cursor: pointer; user-select: none; -webkit-user-select: none; }
+    button.secondary { background: #334155; }
+    button.danger { background: #dc2626; }
+    button.active { background: #059669; }
+    .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 280px; margin: 10px auto; }
+    .dpad button { padding: 14px 8px; font-weight: 600; }
+    .preview-box { position: relative; background: #020617; border-radius: 10px; overflow: hidden; min-height: 160px; display: flex; align-items: center; justify-content: center; }
+    #carVideo { width: 100%; max-height: 240px; object-fit: contain; display: none; }
+    .telemetry { font-size: 0.8rem; color: #94a3b8; margin-top: 6px; }
+    model-viewer { width: 100%; height: 320px; background: #020617; border-radius: 10px; }
+    .ar-meta { margin-top: 10px; }
+    .ar-meta h2 { margin: 0 0 4px; font-size: 1.15rem; color: #38bdf8; }
+    .ar-meta .sub { font-size: 0.85rem; color: #94a3b8; margin-bottom: 8px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: #065f46; color: #a7f3d0; }
+    .badge.off { background: #7f1d1d; color: #fecaca; }
+  </style>
+</head>
+<body>
+  <h1>Patrimony Remote &amp; AR Viewer</h1>
+
+  <!-- Connection & ESP Config -->
+  <div class="card">
+    <div class="row" style="margin-bottom:8px;">
+      <span>Relay WS: <span id="wsBadge" class="badge off">Disconnected</span></span>
+      <span id="cmdStatus" style="margin-left:auto; font-size:0.8rem; color:#94a3b8;">Idle</span>
+    </div>
+    <div class="row">
+      <input type="text" id="espUrlInput" placeholder="http://192.168.4.1" />
+      <button id="saveEspBtn" class="secondary">Set ESP IP</button>
+    </div>
+  </div>
+
+  <!-- Live Car Camera & Telemetry -->
+  <div class="card">
+    <div class="preview-box">
+      <span id="noVideoMsg" style="color:#64748b; font-size:0.85rem;">Waiting for Car Phone camera stream...</span>
+      <img id="carVideo" alt="Car camera preview" />
+    </div>
+    <div class="telemetry" id="telemetryBox">Car IMU: waiting...</div>
+  </div>
+
+  <!-- Remote Control & Line Following -->
+  <div class="card">
+    <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+      <label style="font-size:0.9rem;">Speed: <span id="spdVal">160</span></label>
+      <input type="range" id="spdSlider" min="80" max="255" value="160" style="flex:1; margin:0 10px;" />
+      <button id="lineBtn" class="secondary">Line Follow: OFF</button>
+      <button id="autoBtn" class="secondary">🤖 Auto Explore: OFF</button>
+    </div>
+
+    <div class="dpad">
+      <button data-cmd="SL">↖ Strafe L</button>
+      <button data-cmd="F">▲ Fwd</button>
+      <button data-cmd="SR">Strafe R ↗</button>
+      <button data-cmd="L">◄ Left</button>
+      <button id="stopBtn" class="danger">■ STOP</button>
+      <button data-cmd="R">Right ►</button>
+      <div></div>
+      <button data-cmd="B">▼ Back</button>
+      <div></div>
+    </div>
+
+    <!-- Interactive Junction Choice & QR Pause Controls -->
+    <div id="choiceBox" style="display:none; margin-top:10px; padding:10px; border-radius:10px; background:#0f172a; border:1px solid #38bdf8;">
+      <div id="choiceTitle" style="font-size:0.88rem; font-weight:700; color:#38bdf8; margin-bottom:8px;">Junction Detected — Choose Path:</div>
+      <div class="row" id="choiceBtns"></div>
+    </div>
+
+    <div id="qrPauseBox" style="display:none; margin-top:10px; padding:10px; border-radius:10px; background:#064e3b; border:1px solid #34d399;">
+      <div class="row" style="justify-content:space-between;">
+        <span id="qrPauseLabel" style="font-size:0.88rem; font-weight:700; color:#a7f3d0;">📍 Car stopped at QR Exhibit</span>
+        <button id="resumeBtn" class="active">▶ Resume Path</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AR Patrimony Information (triggered by Car Phone QR UUID) -->
+  <div class="card">
+    <div class="row" style="justify-content:space-between;">
+      <strong>AR Patrimony Info</strong>
+      <button id="speakBtn" class="secondary" disabled>🔊 Audio Guide</button>
+    </div>
+
+    <div class="ar-meta">
+      <h2 id="arTitle">Waiting for QR Scan from Car Phone...</h2>
+      <div class="sub" id="arSub">Point the car camera at a QR code containing a raw UUID.</div>
+      <p id="arDesc" style="font-size:0.9rem; line-height:1.45;"></p>
+    </div>
+
+    <model-viewer
+      id="arViewer"
+      src="https://modelviewer.dev/shared-assets/models/Astronaut.glb"
+      ar
+      ar-modes="webxr scene-viewer quick-look"
+      camera-controls
+      auto-rotate
+      shadow-intensity="1"
+      alt="3D Heritage Artifact">
+      <button slot="ar-button" style="position:absolute; bottom:12px; right:12px; background:#059669; font-weight:600;">
+        📷 View in AR
+      </button>
+    </model-viewer>
+  </div>
+
+  <script>
+    const wsBadge = document.getElementById("wsBadge");
+    const cmdStatus = document.getElementById("cmdStatus");
+    const espUrlInput = document.getElementById("espUrlInput");
+    const carVideo = document.getElementById("carVideo");
+    const noVideoMsg = document.getElementById("noVideoMsg");
+    const telemetryBox = document.getElementById("telemetryBox");
+    const spdSlider = document.getElementById("spdSlider");
+    const spdVal = document.getElementById("spdVal");
+    const lineBtn = document.getElementById("lineBtn");
+    const autoBtn = document.getElementById("autoBtn");
+
+    const arTitle = document.getElementById("arTitle");
+    const arSub = document.getElementById("arSub");
+    const arDesc = document.getElementById("arDesc");
+    const arViewer = document.getElementById("arViewer");
+    const speakBtn = document.getElementById("speakBtn");
+    const choiceBox = document.getElementById("choiceBox");
+    const choiceTitle = document.getElementById("choiceTitle");
+    const choiceBtns = document.getElementById("choiceBtns");
+    const qrPauseBox = document.getElementById("qrPauseBox");
+    const qrPauseLabel = document.getElementById("qrPauseLabel");
+
+    let wsConn = null;
+
+    document.getElementById("resumeBtn").addEventListener("click", async () => {
+      qrPauseBox.style.display = "none";
+      choiceBox.style.display = "none";
+      if (wsConn && wsConn.readyState === WebSocket.OPEN) {
+        wsConn.send(JSON.stringify({ type: "sim_resume" }));
+      }
+      await sendCarCmd("RESUME");
+    });
+
+    function showJunctionChoices(junctionName, options) {
+      choiceTitle.textContent = `Junction: ${junctionName} — Choose Path:`;
+      choiceBtns.innerHTML = "";
+      const labels = { L: "⬅ Turn Left", F: "⬆ Go Forward", R: "➡ Turn Right" };
+      for (const opt of options) {
+        const b = document.createElement("button");
+        b.textContent = labels[opt] || opt;
+        b.addEventListener("click", () => {
+          choiceBox.style.display = "none";
+          sendCarCmd(`CHOICE:${opt}`);
+        });
+        choiceBtns.appendChild(b);
+      }
+      choiceBox.style.display = "block";
+    }
+
+    let lineMode = false;
+    let autoMode = false;
+    let currentAudioText = "";
+
+    // Load current ESP URL from relay
+    fetch("/api/esp/config")
+      .then((r) => r.json())
+      .then((d) => { espUrlInput.value = d.espBaseUrl || ""; })
+      .catch(() => {});
+
+    document.getElementById("saveEspBtn").addEventListener("click", async () => {
+      const espUrl = espUrlInput.value.trim();
+      await fetch("/api/esp/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ espUrl })
+      });
+      cmdStatus.textContent = "ESP IP updated";
+    });
+
+    async function sendCarCmd(cmd) {
+      cmdStatus.textContent = `Sending: ${cmd}`;
+      try {
+        const r = await fetch(`/api/car/cmd?c=${encodeURIComponent(cmd)}`);
+        cmdStatus.textContent = r.ok ? `Sent: ${cmd}` : `ESP err (${r.status})`;
+      } catch {
+        cmdStatus.textContent = "Relay error";
+      }
+    }
+
+    // Hold-to-drive buttons (keeps UNO watchdog alive)
+    let holdTimer = null;
+    document.querySelectorAll("button[data-cmd]").forEach((btn) => {
+      const cmd = btn.getAttribute("data-cmd");
+      const start = (e) => {
+        e.preventDefault();
+        if (lineMode) toggleLineMode(false);
+        sendCarCmd(cmd);
+        clearInterval(holdTimer);
+        holdTimer = setInterval(() => sendCarCmd(cmd), 350);
+      };
+      const stop = (e) => {
+        e.preventDefault();
+        clearInterval(holdTimer);
+        sendCarCmd("S");
+      };
+      btn.addEventListener("mousedown", start);
+      btn.addEventListener("touchstart", start, { passive: false });
+      btn.addEventListener("mouseup", stop);
+      btn.addEventListener("mouseleave", stop);
+      btn.addEventListener("touchend", stop);
+      btn.addEventListener("touchcancel", stop);
+    });
+
+    document.getElementById("stopBtn").addEventListener("click", () => {
+      clearInterval(holdTimer);
+      if (lineMode) toggleLineMode(false);
+      sendCarCmd("S");
+    });
+
+    spdSlider.addEventListener("change", () => {
+      spdVal.textContent = spdSlider.value;
+      sendCarCmd(`SPD:${spdSlider.value}`);
+    });
+    spdSlider.addEventListener("input", () => {
+      spdVal.textContent = spdSlider.value;
+    });
+
+    function toggleLineMode(forceState) {
+      lineMode = typeof forceState === "boolean" ? forceState : !lineMode;
+      if (lineMode && autoMode) {
+        autoMode = false;
+        autoBtn.textContent = "🤖 Auto Explore: OFF";
+        autoBtn.classList.remove("active");
+      }
+      if (!lineMode) {
+        qrPauseBox.style.display = "none";
+        choiceBox.style.display = "none";
+      }
+      lineBtn.textContent = `Line Follow: ${lineMode ? "ON" : "OFF"}`;
+      lineBtn.classList.toggle("active", lineMode);
+      sendCarCmd(lineMode ? "LINE:1" : "LINE:0");
+    }
+    lineBtn.addEventListener("click", () => toggleLineMode());
+
+    function toggleAutoMode(forceState) {
+      autoMode = typeof forceState === "boolean" ? forceState : !autoMode;
+      if (autoMode) {
+        lineMode = false;
+        lineBtn.textContent = "Line Follow: OFF";
+        lineBtn.classList.remove("active");
+        choiceBox.style.display = "none";
+        qrPauseBox.style.display = "none";
+      }
+      autoBtn.textContent = `🤖 Auto Explore: ${autoMode ? "ON" : "OFF"}`;
+      autoBtn.classList.toggle("active", autoMode);
+      sendCarCmd(autoMode ? "AUTO:1" : "AUTO:0");
+    }
+    autoBtn.addEventListener("click", () => toggleAutoMode());
+
+    // Fetch patrimony item by UUID and update AR viewer
+    async function loadPatrimonyItem(uuid) {
+      try {
+        const res = await fetch(`/api/patrimony/${encodeURIComponent(uuid)}`);
+        const data = await res.json();
+        const item = data.item;
+
+        arTitle.textContent = item.title;
+        arSub.textContent = `${item.era} • ${item.location} (UUID: ${item.uuid})`;
+        arDesc.textContent = item.description;
+        if (item.modelUrl) {
+          arViewer.setAttribute("src", item.modelUrl);
+        }
+        currentAudioText = item.audioText || item.description;
+        speakBtn.disabled = false;
+      } catch (err) {
+        arTitle.textContent = "Error loading UUID: " + uuid;
+      }
+    }
+
+    speakBtn.addEventListener("click", () => {
+      if (!currentAudioText || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(currentAudioText));
+    });
+
+    // WebSocket listener for Car Phone events
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}`);
+      wsConn = ws;
+      ws.onopen = () => {
+        wsBadge.textContent = "Connected";
+        wsBadge.classList.remove("off");
+      };
+      ws.onclose = () => {
+        wsBadge.textContent = "Disconnected";
+        wsBadge.classList.add("off");
+        setTimeout(connectWs, 2000);
+      };
+      ws.onmessage = (evt) => {
+        let msg;
+        try { msg = JSON.parse(evt.data); } catch { return; }
+
+        if (msg.type === "qr_scanned" && msg.uuid) {
+          loadPatrimonyItem(msg.uuid);
+          if (msg.paused) {
+            qrPauseLabel.textContent = `📍 Stopped at ${msg.label || "QR Exhibit"}`;
+            qrPauseBox.style.display = "block";
+          }
+        } else if (msg.type === "junction_choice" && msg.options && !autoMode) {
+          showJunctionChoices(msg.junction || "Intersection", msg.options);
+        } else if (msg.type === "video_frame" && msg.frame) {
+          carVideo.src = msg.frame;
+          carVideo.style.display = "block";
+          noVideoMsg.style.display = "none";
+        } else if (msg.type === "telemetry") {
+          telemetryBox.textContent = `Car IMU — Heading: ${msg.heading}° | Pitch: ${msg.pitch}° | Roll: ${msg.roll}°`;
+        }
+      };
+    }
+    connectWs();
+  </script>
+</body>
+</html>

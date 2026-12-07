@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patrimony Car — 3D Museum Simulator &amp; Car POV Stream</title>
+  <script src="/vendor/jsQR.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 14px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+    h1 { font-size: 1.2rem; margin: 0; }
+    .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; align-items: start; }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: #1e293b; border-radius: 12px; padding: 12px; }
+    #sceneWrap { position: relative; width: 100%; height: 480px; border-radius: 10px; overflow: hidden; border: 2px solid #334155; background: #020617; }
+    #povPip { position: absolute; right: 10px; bottom: 10px; width: 200px; height: 125px; border: 2px solid #38bdf8; border-radius: 8px; overflow: hidden; background: #000; box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
+    #povPip canvas { width: 100% !important; height: 100% !important; display: block; }
+    #povPipLabel { position: absolute; top: 4px; left: 6px; font-size: 0.65rem; background: rgba(15,23,42,0.8); color: #38bdf8; padding: 2px 6px; border-radius: 4px; font-weight: 700; pointer-events: none; }
+    #mapPip { position: absolute; left: 10px; top: 10px; width: 176px; height: 112px; border: 2px solid #06b6d4; border-radius: 8px; overflow: hidden; background: rgba(2,6,23,0.88); box-shadow: 0 4px 16px rgba(0,0,0,0.6); }
+    #mapPipLabel { position: absolute; top: 3px; left: 6px; font-size: 0.62rem; color: #22d3ee; font-weight: 700; pointer-events: none; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: 0.85rem; }
+    button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; font-weight: 600; font-size: 0.85rem; }
+    button.secondary { background: #334155; }
+    button.active { background: #059669; }
+    .pill { padding: 3px 8px; border-radius: 6px; background: #0f172a; font-family: monospace; }
+    .ir-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #475569; margin-right: 4px; }
+    .ir-dot.on { background: #22c55e; }
+    iframe { width: 100%; height: 760px; border: 2px solid #334155; border-radius: 12px; background: #0f172a; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>3D Museum Patrimony Simulator (Virtual ESP + UNO + Car POV Video Stream)</h1>
+      <div style="font-size:0.8rem; color:#94a3b8;">Drag to orbit 3D museum • Car's mounted phone streams live 3D POV to the User Phone panel →</div>
+    </div>
+    <div class="row" style="margin-top:0;">
+      <span id="mapModeBadge" class="pill" style="background:#0f172a; border:1px solid #38bdf8; color:#38bdf8;">Map: DEEP SEARCH</span>
+      <button id="camOrbitBtn" class="active">Orbit View</button>
+      <button id="camChaseBtn" class="secondary">Chase Car</button>
+      <button id="resetBtn">↺ Reset Car</button>
+      <button id="clearMapBtn" class="secondary">🗑 Clear Map</button>
+      <a href="/user.html" target="_blank"><button class="secondary">Open User Phone Tab</button></a>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <div id="sceneWrap">
+        <div id="mapPip">
+          <div id="mapPipLabel">MAPPED PATH</div>
+          <canvas id="mapCanvas" width="176" height="112"></canvas>
+        </div>
+        <div id="povPip">
+          <div id="povPipLabel">CAR PHONE POV (STREAMING)</div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="pill">Action: <strong id="actVal">-</strong></span>
+        <span class="pill">Speed: <strong id="spdVal">-</strong></span>
+        <span class="pill">Mode: <strong id="modeVal">-</strong></span>
+        <span class="pill">Region: <strong id="regVal">-</strong></span>
+        <span class="pill">Rear US: <strong id="usVal">-</strong></span>
+        <span class="pill">UNO Reply: <strong id="replyVal">-</strong></span>
+      </div>
+      <div class="row">
+        <span>IR Sensors:</span>
+        <span><span id="irL" class="ir-dot"></span>L (A0)</span>
+        <span><span id="irC" class="ir-dot"></span>C (A1)</span>
+        <span><span id="irR" class="ir-dot"></span>R (A2)</span>
+        <span class="pill" style="margin-left:auto;">Encoders: <span id="encVal">0,0,0,0</span></span>
+      </div>
+    </div>
+
+    <div>
+      <iframe src="/user.html" title="User Phone UI"></iframe>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    const sceneWrap = document.getElementById("sceneWrap");
+    const povPip = document.getElementById("povPip");
+
+    const actVal = document.getElementById("actVal");
+    const spdVal = document.getElementById("spdVal");
+    const modeVal = document.getElementById("modeVal");
+    const regVal = document.getElementById("regVal");
+    const usVal = document.getElementById("usVal");
+    const mapModeBadge = document.getElementById("mapModeBadge");
+    const replyVal = document.getElementById("replyVal");
+    const encVal = document.getElementById("encVal");
+    const irL = document.getElementById("irL");
+    const irC = document.getElementById("irC");
+    const irR = document.getElementById("irR");
+    const mapCanvas = document.getElementById("mapCanvas");
+    const mapCtx = mapCanvas.getContext("2d");
+
+    // --- 2D Arena (800x500) -> 3D World (meters, scaled 1/25) ---
+    const SCALE = 1 / 25;
+    const to3D = (x2, y2) => ({ x: (x2 - 400) * SCALE, z: (y2 - 250) * SCALE });
+
+    // --- Three.js Scene ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111827);
+    scene.fog = new THREE.Fog(0x111827, 22, 55);
+
+    // Main Overview / Chase Camera
+    const mainCam = new THREE.PerspectiveCamera(55, sceneWrap.clientWidth / sceneWrap.clientHeight, 0.1, 100);
+    mainCam.position.set(0, 14, 16);
+
+    const mainRenderer = new THREE.WebGLRenderer({ antialias: true });
+    mainRenderer.setSize(sceneWrap.clientWidth, sceneWrap.clientHeight);
+    mainRenderer.shadowMap.enabled = true;
+    sceneWrap.insertBefore(mainRenderer.domElement, povPip);
+
+    const controls = new OrbitControls(mainCam, mainRenderer.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+
+    // Car-Mounted Phone POV Camera (renders 320x200 for jsQR detection + streams JPEG frames to user.html)
+    const povCam = new THREE.PerspectiveCamera(68, 320 / 200, 0.05, 60);
+    const povRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    povRenderer.setSize(320, 200);
+    povRenderer.shadowMap.enabled = true;
+    povPip.appendChild(povRenderer.domElement);
+
+    // Offscreen canvas for jsQR detection & JPEG streaming
+    const streamCanvas = document.createElement("canvas");
+    streamCanvas.width = 320;
+    streamCanvas.height = 200;
+    const streamCtx = streamCanvas.getContext("2d", { willReadFrequently: true });
+
+    // --- Lighting ---
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.65));
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.2);
+    dirLight.position.set(8, 16, 10);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    scene.add(dirLight);
+
+    // Spotlights over the two heritage exhibits
+    const spot1 = new THREE.PointLight(0xfde68a, 2.2, 12);
+    spot1.position.set(0, 4.5, -7.2);
+    scene.add(spot1);
+    const spot2 = new THREE.PointLight(0x93c5fd, 2.2, 12);
+    spot2.position.set(0, 4.5, 7.2);
+    scene.add(spot2);
+
+    // --- Museum Floor (Tiled) ---
+    const floorGeo = new THREE.PlaneGeometry(36, 24);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const gridHelper = new THREE.GridHelper(36, 36, 0x94a3b8, 0xcbd5e1);
+    gridHelper.position.y = 0.005;
+    scene.add(gridHelper);
+
+    // --- Museum Perimeter Walls & Architectural Pillars ---
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const makeWall = (w, h, d, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      m.position.set(x, y, z);
+      m.receiveShadow = true;
+      scene.add(m);
+    };
+    makeWall(36, 5, 0.5, 0, 2.5, -12);
+    makeWall(36, 5, 0.5, 0, 2.5, 12);
+    makeWall(0.5, 5, 24, -18, 2.5, 0);
+    makeWall(0.5, 5, 24, 18, 2.5, 0);
+
+    // Marble Pillars & Benches
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 });
+    [[-12, -7], [12, -7], [-12, 7], [12, 7]].forEach(([px, pz]) => {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 5, 16), pillarMat);
+      col.position.set(px, 2.5, pz);
+      col.castShadow = true;
+      scene.add(col);
+    });
+
+    const benchMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.6 });
+    [[-3.5, 0], [3.5, 0]].forEach(([bx, bz]) => {
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, 0.8), benchMat);
+      bench.position.set(bx, 0.225, bz);
+      bench.castShadow = true;
+      scene.add(bench);
+    });
+
+    // --- Heritage Exhibit Pedestals + 3D Artifacts + Real Scannable QR Plaques ---
+    const texLoader = new THREE.TextureLoader();
+    function createQrTexture(uuid) {
+      const tex = texLoader.load(`/api/qr/${encodeURIComponent(uuid)}`);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.LinearFilter;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function addExhibit(x, z, type, uuid) {
+      const exhibitGroup = new THREE.Group();
+      exhibitGroup.position.set(x, 0, z);
+
+      // Stone Pedestal
+      const ped = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 1.1, 1.4),
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 })
+      );
+      ped.position.set(0, 0.55, 0);
+      ped.castShadow = true;
+      exhibitGroup.add(ped);
+
+      // Real QR Code Plaques on track-facing AND approaching-side faces of the kiosk
+      const qrMat = new THREE.MeshBasicMaterial({ map: createQrTexture(uuid) });
+      const plaqueFront = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), qrMat);
+      plaqueFront.position.set(0, 0.58, z > 0 ? -0.71 : 0.71);
+      if (z > 0) plaqueFront.rotation.y = Math.PI;
+      exhibitGroup.add(plaqueFront);
+
+      const plaqueSide = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), qrMat);
+      plaqueSide.position.set(-0.71, 0.58, 0);
+      plaqueSide.rotation.y = -Math.PI / 2;
+      exhibitGroup.add(plaqueSide);
+
+      // 3D Artifact on top
+      if (type === "amphora") {
+        const amphora = new THREE.Mesh(
+          new THREE.LatheGeometry([
+            new THREE.Vector2(0.12, 0),
+            new THREE.Vector2(0.35, 0.35),
+            new THREE.Vector2(0.28, 0.65),
+            new THREE.Vector2(0.14, 0.85),
+            new THREE.Vector2(0.2, 0.95)
+          ], 20),
+          new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.55 })
+        );
+        amphora.position.set(0, 1.1, 0);
+        amphora.castShadow = true;
+        exhibitGroup.add(amphora);
+      } else {
+        const ring1 = new THREE.Mesh(
+          new THREE.TorusGeometry(0.42, 0.04, 12, 32),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.75, roughness: 0.25 })
+        );
+        ring1.position.set(0, 1.65, 0);
+        ring1.castShadow = true;
+        exhibitGroup.add(ring1);
+        const core = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 16, 16),
+          new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.8, roughness: 0.2 })
+        );
+        core.position.set(0, 1.65, 0);
+        exhibitGroup.add(core);
+      }
+
+      scene.add(exhibitGroup);
+    }
+
+    // Place Exhibits with real UUID QR codes just outside the North, South, and East Wing stations
+    addExhibit(-2.4, -7.3, "amphora", "550e8400-e29b-41d4-a716-446655440001");   // (340, 100)
+    addExhibit(-2.4, 7.3, "astrolabe", "550e8400-e29b-41d4-a716-446655440002");  // (340, 400)
+    addExhibit(9.6, -7.3, "mosaic", "550e8400-e29b-41d4-a716-446655440003");     // (640, 100)
+
+    // --- Black Line-Following Multi-Branch Track & Dead-End Barriers ---
+    let trackBuilt = false;
+    function buildTrackMesh(trackBranches, deadEnds) {
+      if (trackBuilt || !trackBranches || !trackBranches.length) return;
+      trackBuilt = true;
+      const tapeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+
+      for (const branch of trackBranches) {
+        for (let i = 0; i < branch.length - 1; i++) {
+          const pA = to3D(branch[i].x, branch[i].y);
+          const pB = to3D(branch[i + 1].x, branch[i + 1].y);
+          const dx = pB.x - pA.x;
+          const dz = pB.z - pA.z;
+          const len = Math.hypot(dx, dz);
+          const seg = new THREE.Mesh(new THREE.BoxGeometry(len + 0.44, 0.02, 0.44), tapeMat);
+          seg.position.set((pA.x + pB.x) / 2, 0.012, (pA.z + pB.z) / 2);
+          seg.rotation.y = -Math.atan2(dz, dx);
+          scene.add(seg);
+        }
+      }
+
+      if (deadEnds) {
+        const barrierMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+        const postMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.3 });
+        for (const de of deadEnds) {
+          const p = to3D(de.x + 36, de.y);
+          const post1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 10), postMat);
+          post1.position.set(p.x, 0.45, p.z - 0.55);
+          scene.add(post1);
+          const post2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 10), postMat);
+          post2.position.set(p.x, 0.45, p.z + 0.55);
+          scene.add(post2);
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 1.2), barrierMat);
+          bar.position.set(p.x, 0.65, p.z);
+          bar.castShadow = true;
+          scene.add(bar);
+        }
+      }
+    }
+
+    // --- 3D Mecanum Car + Mounted Phone ---
+    const carGroup = new THREE.Group();
+    const chassis = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.28, 1.05),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.3, roughness: 0.4 })
+    );
+    chassis.position.y = 0.28;
+    chassis.castShadow = true;
+    carGroup.add(chassis);
+
+    // 4 Mecanum Wheels
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    [[-0.5, 0.6], [0.5, 0.6], [-0.5, -0.6], [0.5, -0.6]].forEach(([wx, wz]) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.16, 16), wheelMat);
+      w.rotation.x = Math.PI / 2;
+      w.position.set(wx, 0.2, wz);
+      w.castShadow = true;
+      carGroup.add(w);
+    });
+
+    // Phone Mount + Mounted Phone on top of car
+    const mount = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.4, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x475569 })
+    );
+    mount.position.set(0.3, 0.55, 0);
+    carGroup.add(mount);
+
+    const phone = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.24, 0.42),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x1d4ed8, emissiveIntensity: 0.35 })
+    );
+    phone.position.set(0.34, 0.78, 0);
+    carGroup.add(phone);
+
+    // 3 Front IR Sensor LEDs
+    const makeIrLed = (zOff) => {
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.06, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xef4444 })
+      );
+      m.position.set(0.82, 0.12, zOff);
+      carGroup.add(m);
+      return m;
+    };
+    const irMeshL = makeIrLed(-0.35);
+    const irMeshC = makeIrLed(0);
+    const irMeshR = makeIrLed(0.35);
+
+    // Rear Ultrasonic Sensor + Detection Beam
+    const rearUsBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.14, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.4 })
+    );
+    rearUsBox.position.set(-0.78, 0.28, 0);
+    carGroup.add(rearUsBox);
+
+    const rearBeam = new THREE.Mesh(
+      new THREE.ConeGeometry(0.38, 1.4, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    );
+    rearBeam.rotation.z = -Math.PI / 2;
+    rearBeam.position.set(-1.55, 0.28, 0);
+    carGroup.add(rearBeam);
+
+    scene.add(carGroup);
+
+    // 3D Mapped Path Breadcrumb Line on Floor
+    const mappedLineGeo = new THREE.BufferGeometry();
+    const mappedLine = new THREE.Line(
+      mappedLineGeo,
+      new THREE.LineBasicMaterial({ color: 0x06b6d4, linewidth: 2 })
+    );
+    scene.add(mappedLine);
+
+    function drawMinimap(car) {
+      mapCtx.clearRect(0, 0, mapCanvas.width, mapCanvas.height);
+      const sx = mapCanvas.width / 800;
+      const sy = mapCanvas.height / 500;
+
+      // Learned Visited Regions (40x40 grid)
+      if (car.visitedRegions) {
+        for (const [key, visits] of Object.entries(car.visitedRegions)) {
+          const [gx, gy] = key.split(",").map(Number);
+          mapCtx.fillStyle = visits <= 1 ? "rgba(34, 197, 94, 0.18)" : "rgba(250, 204, 21, 0.25)";
+          mapCtx.fillRect(gx * 40 * sx, gy * 40 * sy, 40 * sx, 40 * sy);
+        }
+      }
+
+      // Only show QR markers after the car's camera has discovered them
+      if (car.discoveredQrs) {
+        mapCtx.fillStyle = "#facc15";
+        for (const q of car.discoveredQrs) {
+          mapCtx.fillRect(q.x * sx - 3, q.y * sy - 3, 6, 6);
+        }
+      }
+
+      // Mapped path trail
+      if (car.mappedPath && car.mappedPath.length > 1) {
+        mapCtx.strokeStyle = "#22d3ee";
+        mapCtx.lineWidth = 2;
+        mapCtx.beginPath();
+        mapCtx.moveTo(car.mappedPath[0].x * sx, car.mappedPath[0].y * sy);
+        for (let i = 1; i < car.mappedPath.length; i++) {
+          mapCtx.lineTo(car.mappedPath[i].x * sx, car.mappedPath[i].y * sy);
+        }
+        mapCtx.stroke();
+      }
+
+      // Discovered dead ends
+      if (car.discoveredDeadEnds) {
+        mapCtx.strokeStyle = "#ef4444";
+        mapCtx.lineWidth = 2;
+        for (const d of car.discoveredDeadEnds) {
+          const dx = d.x * sx, dy = d.y * sy;
+          mapCtx.beginPath();
+          mapCtx.moveTo(dx - 4, dy - 4); mapCtx.lineTo(dx + 4, dy + 4);
+          mapCtx.moveTo(dx + 4, dy - 4); mapCtx.lineTo(dx - 4, dy + 4);
+          mapCtx.stroke();
+        }
+      }
+
+      // Car dot
+      mapCtx.fillStyle = "#38bdf8";
+      mapCtx.beginPath();
+      mapCtx.arc(car.x * sx, car.y * sy, 4, 0, Math.PI * 2);
+      mapCtx.fill();
+    }
+
+    // --- Camera Modes ---
+    let chaseMode = false;
+    const camOrbitBtn = document.getElementById("camOrbitBtn");
+    const camChaseBtn = document.getElementById("camChaseBtn");
+    camOrbitBtn.addEventListener("click", () => {
+      chaseMode = false;
+      camOrbitBtn.className = "active";
+      camChaseBtn.className = "secondary";
+      controls.enabled = true;
+    });
+    camChaseBtn.addEventListener("click", () => {
+      chaseMode = true;
+      camChaseBtn.className = "active";
+      camOrbitBtn.className = "secondary";
+      controls.enabled = false;
+    });
+
+    // --- WebSocket Connection to Relay ---
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${location.host}`);
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "sim_reset" }));
+      }
+    });
+
+    document.getElementById("clearMapBtn").addEventListener("click", () => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "sim_clear_map" }));
+      }
+    });
+
+    ws.onmessage = (evt) => {
+      let msg;
+      try { msg = JSON.parse(evt.data); } catch { return; }
+      if (msg.type !== "sim_state") return;
+
+      const { car, trackBranches, deadEnds } = msg;
+      buildTrackMesh(trackBranches, deadEnds);
+
+      const p3 = to3D(car.x, car.y);
+      carGroup.position.set(p3.x, 0, p3.z);
+      // In 2D canvas +angle is clockwise (X->Y); in Three.js +rotation.y is CCW (X->-Z)
+      carGroup.rotation.y = -car.angle;
+
+      // Update IR sensor & Rear Ultrasonic beam colors
+      irMeshL.material.color.setHex(car.sensors.L ? 0x22c55e : 0xef4444);
+      irMeshC.material.color.setHex(car.sensors.C ? 0x22c55e : 0xef4444);
+      irMeshR.material.color.setHex(car.sensors.R ? 0x22c55e : 0xef4444);
+      rearBeam.material.color.setHex(car.rearDistCm <= 25 ? 0xef4444 : 0x22c55e);
+
+      // Update 3D mapped path ribbon & 2D minimap
+      if (car.mappedPath && car.mappedPath.length > 1) {
+        const pts = car.mappedPath.map((pt) => {
+          const v = to3D(pt.x, pt.y);
+          return new THREE.Vector3(v.x, 0.05, v.z);
+        });
+        mappedLineGeo.setFromPoints(pts);
+      }
+      drawMinimap(car);
+
+      // Update HUD
+      const qCount = car.discoveredQrs ? car.discoveredQrs.length : 0;
+      mapModeBadge.textContent = car.deepSearchMode
+        ? `Map: DEEP SEARCH (${qCount} found)`
+        : `Map: SAVED (${qCount} QRs)`;
+      mapModeBadge.style.color = car.deepSearchMode ? "#fbbf24" : "#4ade80";
+      mapModeBadge.style.borderColor = car.deepSearchMode ? "#fbbf24" : "#4ade80";
+      actVal.textContent = car.action;
+      spdVal.textContent = car.motorSpeed;
+      modeVal.textContent = car.autoExploreMode ? `AUTO (${car.lineState})` : (car.lineFollowMode ? `LINE (${car.lineState})` : "MANUAL");
+      regVal.textContent = car.regionStatus || "-";
+      usVal.textContent = `${car.rearDistCm} cm`;
+      usVal.style.color = car.rearDistCm <= 25 ? "#f87171" : "#4ade80";
+      replyVal.textContent = car.lastReply;
+      encVal.textContent = car.encoders.map((v) => Math.round(v)).join(",");
+      irL.classList.toggle("on", car.sensors.L);
+      irC.classList.toggle("on", car.sensors.C);
+      irR.classList.toggle("on", car.sensors.R);
+    };
+
+    // --- Render Loop + Car POV Video Stream (~10 FPS) ---
+    let lastStreamTime = 0;
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      // Position POV camera on the mounted phone looking slightly downward ahead of the car
+      const forward = new THREE.Vector3(Math.cos(-carGroup.rotation.y), 0, Math.sin(-carGroup.rotation.y));
+      const phonePos = carGroup.position.clone().add(new THREE.Vector3(0, 0.85, 0)).addScaledVector(forward, 0.38);
+      const lookTarget = carGroup.position.clone().add(new THREE.Vector3(0, 0.35, 0)).addScaledVector(forward, 4.5);
+      povCam.position.copy(phonePos);
+      povCam.lookAt(lookTarget);
+
+      if (chaseMode) {
+        const chasePos = carGroup.position.clone().add(new THREE.Vector3(0, 2.4, 0)).addScaledVector(forward, -3.5);
+        mainCam.position.lerp(chasePos, 0.12);
+        mainCam.lookAt(carGroup.position.clone().add(new THREE.Vector3(0, 0.5, 0)));
+      } else {
+        controls.update();
+      }
+
+      mainRenderer.render(scene, mainCam);
+      povRenderer.render(scene, povCam);
+
+      // Run real jsQR detection on Car POV pixels & stream JPEG frame to User Phone
+      if (now - lastStreamTime > 120 && ws.readyState === WebSocket.OPEN) {
+        lastStreamTime = now;
+        streamCtx.drawImage(povRenderer.domElement, 0, 0, streamCanvas.width, streamCanvas.height);
+
+        if (typeof window.jsQR === "function") {
+          const img = streamCtx.getImageData(0, 0, streamCanvas.width, streamCanvas.height);
+          const code = window.jsQR(img.data, streamCanvas.width, streamCanvas.height, { inversionAttempts: "dontInvert" });
+          if (code && code.data) {
+            const { topLeftCorner: tl, topRightCorner: tr, bottomRightCorner: br, bottomLeftCorner: bl } = code.location;
+            const cx = (tl.x + tr.x + br.x + bl.x) / (4 * streamCanvas.width);
+            const qrW = (Math.hypot(tr.x - tl.x, tr.y - tl.y) + Math.hypot(br.x - bl.x, br.y - bl.y)) / 2;
+            ws.send(JSON.stringify({
+              type: "qr_visual",
+              uuid: code.data,
+              offsetX: cx - 0.5,
+              widthRatio: qrW / streamCanvas.width
+            }));
+          }
+        }
+
+        const frame = streamCanvas.toDataURL("image/jpeg", 0.5);
+        ws.send(JSON.stringify({ type: "video_frame", frame }));
+      }
+    }
+    requestAnimationFrame(animate);
+
+    window.addEventListener("resize", () => {
+      mainCam.aspect = sceneWrap.clientWidth / sceneWrap.clientHeight;
+      mainCam.updateProjectionMatrix();
+      mainRenderer.setSize(sceneWrap.clientWidth, sceneWrap.clientHeight);
+    });
+  </script>
+</body>
+</html>

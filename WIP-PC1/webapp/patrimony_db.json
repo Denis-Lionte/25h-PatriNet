@@ -1,0 +1,29 @@
+{
+  "550e8400-e29b-41d4-a716-446655440001": {
+    "uuid": "550e8400-e29b-41d4-a716-446655440001",
+    "title": "Roman Amphora (2nd Century AD)",
+    "era": "Roman Imperial Period",
+    "location": "North Wing - Archaeological Hall",
+    "description": "Terracotta two-handled storage vessel used for transporting olive oil and wine across Mediterranean trade routes.",
+    "modelUrl": "https://modelviewer.dev/shared-assets/models/Astronaut.glb",
+    "audioText": "Roman Amphora from the second century AD. This terracotta vessel was used for transporting olive oil and wine across Mediterranean trade routes."
+  },
+  "550e8400-e29b-41d4-a716-446655440002": {
+    "uuid": "550e8400-e29b-41d4-a716-446655440002",
+    "title": "Medieval Bronze Astrolabe",
+    "era": "14th Century",
+    "location": "South Wing - Astronomy & Navigation",
+    "description": "Precision brass astronomical instrument used by scholars and navigators to measure star altitude and tell time.",
+    "modelUrl": "https://modelviewer.dev/shared-assets/models/RobotExpressive.glb",
+    "audioText": "Medieval Bronze Astrolabe from the fourteenth century. Used by scholars and navigators to measure star altitude and determine local time."
+  },
+  "550e8400-e29b-41d4-a716-446655440003": {
+    "uuid": "550e8400-e29b-41d4-a716-446655440003",
+    "title": "Byzantine Mosaic Fragment",
+    "era": "6th Century AD",
+    "location": "East Alcove - Sacred Art",
+    "description": "Polychrome glass and gold-leaf tesserae mosaic depicting geometric floral motifs from an early basilica floor.",
+    "modelUrl": "https://modelviewer.dev/shared-assets/models/Astronaut.glb",
+    "audioText": "Byzantine Mosaic Fragment from the sixth century AD, crafted from polychrome glass and gold-leaf tesserae."
+  }
+}

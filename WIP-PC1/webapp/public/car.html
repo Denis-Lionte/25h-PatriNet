@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Car Phone — QR Scanner &amp; Sensors</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; margin: 0; padding: 16px; }
+    h1 { font-size: 1.2rem; margin: 0 0 8px; }
+    .card { background: #1f2937; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 10px 14px; font-size: 0.95rem; cursor: pointer; }
+    button.secondary { background: #374151; }
+    button:disabled { opacity: 0.5; }
+    .status { font-size: 0.85rem; color: #9ca3af; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: #065f46; color: #a7f3d0; }
+    .badge.off { background: #7f1d1d; color: #fecaca; }
+    #reader { width: 100%; max-width: 480px; margin: 0 auto; border-radius: 8px; overflow: hidden; }
+    code { background: #111827; padding: 2px 6px; border-radius: 4px; color: #93c5fd; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <h1>Car-Mounted Phone (QR &amp; Sensor Node)</h1>
+
+  <div class="card">
+    <div class="row">
+      <span>WebSocket: <span id="wsBadge" class="badge off">Disconnected</span></span>
+      <label class="row" style="margin-left:auto; font-size:0.85rem;">
+        <input type="checkbox" id="streamToggle" checked /> Stream preview to User Phone
+      </label>
+    </div>
+    <div class="status" id="sensorStatus" style="margin-top:8px;">Orientation: waiting for sensor permission...</div>
+  </div>
+
+  <div class="card">
+    <div id="reader"></div>
+    <div class="row" style="margin-top:12px;">
+      <button id="startBtn">Start Camera &amp; Sensors</button>
+      <button id="testQrBtn" class="secondary">Test Scan Sample UUID</button>
+    </div>
+    <p class="status" style="margin-top:10px;">Last Scanned UUID: <code id="lastUuid">None</code></p>
+  </div>
+
+  <canvas id="snapCanvas" style="display:none;"></canvas>
+
+  <script>
+    const wsBadge = document.getElementById("wsBadge");
+    const lastUuidEl = document.getElementById("lastUuid");
+    const sensorStatus = document.getElementById("sensorStatus");
+    const streamToggle = document.getElementById("streamToggle");
+    const snapCanvas = document.getElementById("snapCanvas");
+
+    let ws;
+    let lastSentUuid = "";
+    let lastSentTime = 0;
+
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}`);
+      ws.onopen = () => {
+        wsBadge.textContent = "Connected";
+        wsBadge.classList.remove("off");
+      };
+      ws.onclose = () => {
+        wsBadge.textContent = "Disconnected";
+        wsBadge.classList.add("off");
+        setTimeout(connectWs, 2000);
+      };
+    }
+    connectWs();
+
+    function sendWs(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+      }
+    }
+
+    function emitUuid(uuid) {
+      const clean = (uuid || "").trim();
+      if (!clean) return;
+      const now = Date.now();
+      // 3-second cooldown for the same UUID
+      if (clean === lastSentUuid && now - lastSentTime < 3000) return;
+
+      lastSentUuid = clean;
+      lastSentTime = now;
+      lastUuidEl.textContent = clean;
+      sendWs({ type: "qr_scanned", uuid: clean, timestamp: now });
+    }
+
+    // Orientation / IMU sensor streaming (throttled to ~5 Hz)
+    let lastSensorSend = 0;
+    function initOrientationSensor() {
+      const attach = () => {
+        window.addEventListener("deviceorientation", (e) => {
+          const now = Date.now();
+          if (now - lastSensorSend < 200) return;
+          lastSensorSend = now;
+          const alpha = e.alpha ? e.alpha.toFixed(1) : 0;
+          const beta = e.beta ? e.beta.toFixed(1) : 0;
+          const gamma = e.gamma ? e.gamma.toFixed(1) : 0;
+          sensorStatus.textContent = `Heading: ${alpha}° | Pitch: ${beta}° | Roll: ${gamma}°`;
+          sendWs({ type: "telemetry", heading: Number(alpha), pitch: Number(beta), roll: Number(gamma) });
+        });
+      };
+
+      if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+        DeviceOrientationEvent.requestPermission().then((state) => {
+          if (state === "granted") attach();
+        }).catch(() => {});
+      } else {
+        attach();
+      }
+    }
+
+    // Periodic low-bandwidth preview frames for remote driving
+    setInterval(() => {
+      if (!streamToggle.checked) return;
+      const video = document.querySelector("#reader video");
+      if (!video || video.readyState < 2) return;
+      const w = 320;
+      const h = Math.round((video.videoHeight / video.videoWidth) * w) || 240;
+      snapCanvas.width = w;
+      snapCanvas.height = h;
+      const ctx = snapCanvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, w, h);
+      const frame = snapCanvas.toDataURL("image/jpeg", 0.5);
+      sendWs({ type: "video_frame", frame });
+    }, 250);
+
+    let qrScanner;
+    document.getElementById("startBtn").addEventListener("click", async () => {
+      initOrientationSensor();
+      if (!qrScanner) {
+        qrScanner = new Html5Qrcode("reader");
+      }
+      try {
+        await qrScanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 240, height: 240 } },
+          (decodedText) => emitUuid(decodedText),
+          () => {}
+        );
+        document.getElementById("startBtn").disabled = true;
+      } catch (err) {
+        alert("Camera error (make sure you are using HTTPS): " + err);
+      }
+    });
+
+    document.getElementById("testQrBtn").addEventListener("click", () => {
+      const samples = [
+        "550e8400-e29b-41d4-a716-446655440001",
+        "550e8400-e29b-41d4-a716-446655440002"
+      ];
+      const next = lastSentUuid === samples[0] ? samples[1] : samples[0];
+      lastSentUuid = ""; // bypass cooldown for manual test
+      emitUuid(next);
+    });
+  </script>
+</body>
+</html>

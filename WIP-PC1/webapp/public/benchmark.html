@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patrimony Car — Algorithm &amp; QR Detection Benchmark</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 16px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+    h1 { font-size: 1.25rem; margin: 0; }
+    .summary { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+    .pill { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 10px 14px; font-size: 0.9rem; }
+    .pill strong { display: block; font-size: 1.15rem; margin-top: 2px; color: #38bdf8; }
+    .pill.pass { border-color: #22c55e; background: #064e3b; }
+    .pill.pass strong { color: #4ade80; }
+    .pill.fail { border-color: #ef4444; background: #7f1d1d; }
+    .pill.fail strong { color: #fca5a5; }
+    .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    @media (max-width: 1100px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+    .trial { background: #1e293b; border-radius: 10px; padding: 10px; border: 1px solid #334155; }
+    .trial h3 { margin: 0 0 6px; font-size: 0.9rem; display: flex; justify-content: space-between; }
+    canvas { width: 100%; height: auto; background: #020617; border-radius: 6px; display: block; }
+    .meta { font-size: 0.76rem; color: #94a3b8; margin-top: 6px; font-family: monospace; line-height: 1.4; }
+    button { background: #2563eb; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Algorithm &amp; Visual QR Detection Benchmark (10 Trials × 75s Simulated)</h1>
+      <div style="font-size:0.82rem; color:#94a3b8;">Cyan = Car Trajectory • Yellow = Visually Detected &amp; Saved QR • Red × = Dead End</div>
+    </div>
+    <button id="rerunBtn">↻ Re-run Benchmark</button>
+  </header>
+
+  <div class="summary" id="summaryBar">Loading benchmark...</div>
+  <div class="grid" id="trialsGrid"></div>
+
+  <script>
+    const summaryBar = document.getElementById("summaryBar");
+    const trialsGrid = document.getElementById("trialsGrid");
+
+    function drawTrialCanvas(canvas, trackBranches, trial) {
+      const ctx = canvas.getContext("2d");
+      const sx = canvas.width / 800;
+      const sy = canvas.height / 500;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Base track
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 4;
+      for (const branch of trackBranches) {
+        ctx.beginPath();
+        ctx.moveTo(branch[0].x * sx, branch[0].y * sy);
+        for (let i = 1; i < branch.length; i++) {
+          ctx.lineTo(branch[i].x * sx, branch[i].y * sy);
+        }
+        ctx.stroke();
+      }
+
+      // Car explored trajectory
+      if (trial.mappedPath && trial.mappedPath.length > 1) {
+        ctx.strokeStyle = "#22d3ee";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(trial.mappedPath[0].x * sx, trial.mappedPath[0].y * sy);
+        for (let i = 1; i < trial.mappedPath.length; i++) {
+          ctx.lineTo(trial.mappedPath[i].x * sx, trial.mappedPath[i].y * sy);
+        }
+        ctx.stroke();
+      }
+
+      // Dead ends
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 2;
+      for (const d of trial.discoveredDeadEnds) {
+        const dx = d.x * sx, dy = d.y * sy;
+        ctx.beginPath();
+        ctx.moveTo(dx - 4, dy - 4); ctx.lineTo(dx + 4, dy + 4);
+        ctx.moveTo(dx + 4, dy - 4); ctx.lineTo(dx - 4, dy + 4);
+        ctx.stroke();
+      }
+
+      // Visually detected QRs
+      ctx.fillStyle = "#facc15";
+      for (const q of trial.discoveredQrs) {
+        ctx.fillRect(q.x * sx - 4, q.y * sy - 4, 8, 8);
+      }
+    }
+
+    async function loadBenchmark() {
+      summaryBar.innerHTML = "<div class='pill'>Running 10 × 75s simulated trials...</div>";
+      trialsGrid.innerHTML = "";
+      const b = await (await fetch("/api/benchmark")).json();
+
+      summaryBar.innerHTML = `
+        <div class="pill ${b.passed ? "pass" : "fail"}">Status<strong>${b.passed ? "BENCHMARK PASSED" : "BENCHMARK FAILED"}</strong></div>
+        <div class="pill">Avg Track Coverage<strong>${b.avgCoveragePct.toFixed(1)}%</strong></div>
+        <div class="pill">Avg QRs Detected<strong>${b.avgQrsDetected.toFixed(2)} / 3 (${b.fullQrRuns}/${b.trials} all 3)</strong></div>
+        <div class="pill">Zero-QR Failures<strong>${b.zeroQrRuns} / ${b.trials}</strong></div>
+        <div class="pill">Avg Overlap Ratio<strong>${b.avgOverlapRatio.toFixed(2)}x</strong></div>
+        <div class="pill">Stuck Off-Line<strong>${b.stuckRuns} / ${b.trials}</strong></div>
+      `;
+
+      b.results.forEach((t, idx) => {
+        const card = document.createElement("div");
+        card.className = "trial";
+        card.innerHTML = `
+          <h3><span>Trial #${idx + 1}</span><span style="color:${t.qrsDetected > 0 && !t.stuck ? "#4ade80" : "#f87171"}">${t.qrsDetected}/3 QRs</span></h3>
+          <canvas width="240" height="150"></canvas>
+          <div class="meta">
+            Cov: ${t.coveragePct.toFixed(1)}% | Overlap: ${t.overlapRatio.toFixed(2)}x<br/>
+            QRs: ${t.qrsList || "NONE"} | Stuck: ${t.stuck}
+          </div>
+        `;
+        trialsGrid.appendChild(card);
+        drawTrialCanvas(card.querySelector("canvas"), b.trackBranches, t);
+      });
+    }
+
+    document.getElementById("rerunBtn").addEventListener("click", loadBenchmark);
+    loadBenchmark();
+  </script>
+</body>
+</html>
