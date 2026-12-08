@@ -1,0 +1,42 @@
+SCHEMA DE LEGĂTURI - ESP32 la mașinuța mecanum
+==============================================
+
+Conectorul WIFI/BT de pe shield are 4 pini: VCC, GND, RX, TX.
+Înainte de toate, verifică cu multimetrul (test de continuitate) care pin al conectorului
+e legat la D1 al UNO-ului (acela e TX-ul UNO) și care la D0 (RX-ul UNO).
+
+  Shield / UNO                         ESP32 (DevKit)
+  ------------                         --------------
+  VCC (5V)  ------------------------>  VIN (sau 5V)
+  GND       ------------------------>  GND
+  RX UNO (D0) <----------------------  GPIO17 (TX2)      direct, fără rezistențe
+  TX UNO (D1) ---[1 kΩ]---+--------->  GPIO16 (RX2)
+                          |
+                       [2 kΩ]
+                          |
+                         GND
+
+De ce divizorul: UNO scoate 5 V pe TX, ESP32 suportă doar 3,3 V pe pini.
+1 kΩ + 2 kΩ dau ~3,3 V. Merge și 10 kΩ + 20 kΩ, sau 2,2 kΩ + 3,3 kΩ.
+
+ORDINEA DE LUCRU
+1. Urcă Masina_Mecanum.ino pe UNO prin USB, cu ESP32 DECONECTAT (D0/D1 sunt ocupați de USB).
+2. În ESP32_Wifi_Control.ino completează WIFI_SSID și WIFI_PASS, apoi urcă-l pe ESP32
+   (Board: "ESP32 Dev Module"). Deschide Serial Monitor la 115200 și notează adresa IP.
+3. Leagă ESP32 la shield după schema de mai sus.
+4. Telefonul de pe mașină: instalează „IP Webcam” (Android), apasă „Start server”,
+   notează adresa (ex. http://192.168.1.50:8080).
+5. Pe laptop sau pe telefonul tău deschide http://<IP-ul ESP32> (sau http://masina.local).
+   Sus scrie adresa camerei + /video (ex. http://192.168.1.50:8080/video) → „Salvează camera”.
+   Adresa se ține minte pe ESP32, deci o scrii o singură dată.
+
+Toate dispozitivele (ESP32, ambele telefoane, laptopul) trebuie să fie în ACEEAȘI rețea Wi-Fi.
+Dacă ESP32 nu găsește rețeaua ta, își face hotspot propriu „Masina-Mecanum” (parola masina123),
+pagina e atunci la http://192.168.4.1; conectează și telefoanele / laptopul la el.
+
+PRIORITĂȚI
+- Maneta PS2 are prioritate: dacă miști ceva pe ea, ignoră comenzile web.
+- Dacă pagina nu mai trimite comenzi 0,4 s (închizi tab-ul, pică Wi-Fi), mașina se oprește singură.
+- Dacă pagina e deschisă pe două dispozitive deodată, câștigă ultima comandă primită.
+
+LA FIECARE UPLOAD PE UNO: scoate firul GPIO17 → D0 (altfel upload-ul dă eroare).

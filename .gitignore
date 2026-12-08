@@ -4,3 +4,8 @@ __pycache__/
 venv/
 *.db
 *.sqlite
+
+# date locale ale ghidului (profiluri, fețe, poze, chei API, modele descărcate)
+Ghid_Muzeu/data/
+Ghid_Muzeu/web/lib/
+Ghid_Muzeu/muzica/

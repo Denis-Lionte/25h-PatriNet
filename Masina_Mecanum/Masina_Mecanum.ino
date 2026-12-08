@@ -36,7 +36,9 @@
 #define PS2_DAT  12
 
 // ---------- Setări ----------
-const int8_t  MOTOR_DIR[4]   = { 1, -1, 1, -1 };    // M1..M4: -1 la motorul care merge invers
+const int8_t  MOTOR_DIR[4]   = { 1, 1, 1, 1 };      // M1..M4: -1 la motorul care merge invers (vechi: { 1, -1, 1, -1 })
+const bool    FATA_INVERSATA = false;               // true = fața mașinii e în partea opusă (unde e camera)
+const bool    CORECTIE_90    = true;                // corectează direcțiile rotite cu 90° (W mergea dreapta, A înainte)
 const uint8_t SPEED_LEVELS[] = { 120, 180, 255 };
 const int     DEADZONE       = 20;
 const int     RAMP_STEP      = 25;
@@ -76,6 +78,8 @@ void sendMotor(uint8_t i, int value) {
 }
 
 void driveMecanum(float vy, float vx, float w, uint8_t maxPwm) {
+  if (CORECTIE_90) { float a = vy; vy = vx; vx = -a; }   // W->înainte, A->stânga, D->dreapta, S->înapoi
+  if (FATA_INVERSATA) { vy = -vy; vx = -vx; }     // întoarsă cu 180°: înainte/lateral se inversează, rotirea rămâne
   float t[4];
   t[0] = vy + vx + w;   // M1 față-stânga
   t[1] = vy - vx + w;   // M2 spate-stânga

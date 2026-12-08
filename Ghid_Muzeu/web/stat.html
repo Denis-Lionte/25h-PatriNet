@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Statistici muzeu · Ghidul Mecu</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600&family=Inter:wght@400;500;600;700&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--g:#263a6e;--ink:#101830;--mut:#465072;--bd:#d3dae8;--bg:#f2f4f8;--y:#a8222f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;font-size:14px}
+header{background:var(--g);color:#fff;padding:14px 22px;border-bottom:3px solid #5aa0e0;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+header h1{margin:0;font-family:'Noto Serif',Georgia,serif;font-size:22px;margin-right:auto}
+header select,header button{height:38px;border-radius:8px;border:1px solid #4a5f99;background:#1c2c58;color:#fff;padding:0 10px;font:inherit}
+main{max-width:1300px;margin:0 auto;padding:18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:14px 16px}
+.tile .v{font-size:30px;font-weight:700;color:var(--g);line-height:1.1}
+.tile .l{font-size:12px;color:var(--mut);margin-top:4px;text-transform:uppercase;letter-spacing:.8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px}
+.card{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:14px 16px}
+.card h2{margin:0 0 2px;font-size:15px}
+.card .s{font-size:12px;color:var(--mut);margin-bottom:8px}
+.box{position:relative;height:240px}
+.box.tall{height:340px}
+ul.q{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto}
+ul.q li{padding:8px 0;border-bottom:1px solid #eef1f6}
+ul.q li span{display:block;font-size:11px;color:var(--mut)}
+.empty{padding:40px;text-align:center;color:var(--mut)}
+details{margin-top:10px;font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+td,th{border-bottom:1px solid #eef1f6;padding:5px 6px;text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header>
+  <h1>📊 Statistici muzeu</h1>
+  <label for="zile" style="font-size:13px">Perioada</label>
+  <select id="zile"><option value="7">ultimele 7 zile</option><option value="30" selected>ultimele 30 de zile</option><option value="90">ultimele 90 de zile</option></select>
+  <button id="ref">↻ Actualizează</button>
+</header>
+<main>
+  <div class="tiles" id="tiles"></div>
+  <div class="grid">
+    <section class="card"><h2>Povești spuse pe zi</h2><div class="s">câte exponate a prezentat Mecu</div><div class="box"><canvas id="cZi" aria-label="Povești pe zi"></canvas></div></section>
+    <section class="card"><h2>Vizitatori pe zi</h2><div class="s">profiluri distincte active în ziua respectivă</div><div class="box"><canvas id="cViz" aria-label="Vizitatori pe zi"></canvas></div></section>
+    <section class="card"><h2>Exponatele preferate</h2><div class="s">de câte ori a fost prezentat fiecare</div><div class="box tall"><canvas id="cTop" aria-label="Top exponate"></canvas></div>
+      <details><summary>Vezi ca tabel</summary><table id="tTop"></table></details></section>
+    <section class="card"><h2>Ore de vârf</h2><div class="s">povești spuse, pe ora din zi</div><div class="box"><canvas id="cOra" aria-label="Povești pe oră"></canvas></div></section>
+    <section class="card"><h2>Întrebări recente ale vizitatorilor</h2><div class="s">ce îi interesează pe oameni</div><ul class="q" id="qList"></ul></section>
+  </div>
+</main>
+<script>
+const NAVY = '#263a6e', GRID = '#e6eaf2', INK = '#465072';
+Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+Chart.defaults.color = INK;
+const charts = {};
+const fmtZi = d => { const [y, m, z] = d.split('-'); return z + '.' + m; };
+function bar(id, labels, data, opts = {}) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart(document.getElementById(id), {
+    type: 'bar',
+    data: { labels, datasets: [{ data, backgroundColor: opts.color || NAVY, borderRadius: { topLeft: 4, topRight: 4, bottomLeft: 0, bottomRight: 0 },
+      borderSkipped: 'start', maxBarThickness: opts.horiz ? 18 : 22, categoryPercentage: 0.8, barPercentage: 0.9 }] },
+    options: {
+      indexAxis: opts.horiz ? 'y' : 'x', maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false }, tooltip: { displayColors: false, callbacks: { label: c => ' ' + c.parsed[opts.horiz ? 'x' : 'y'] + (opts.unit || '') } } },
+      scales: {
+        x: { grid: { display: !!opts.horiz, color: GRID }, border: { display: false }, ticks: { maxRotation: 0, autoSkip: true, precision: 0 }, beginAtZero: true },
+        y: { grid: { display: !opts.horiz, color: GRID }, border: { display: false }, ticks: { precision: 0 }, beginAtZero: true },
+      },
+    },
+  });
+}
+const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function incarca() {
+  const zile = document.getElementById('zile').value;
+  const j = await (await fetch('/statistici?zile=' + zile, { cache: 'no-store' })).json();
+  const t = j.total, tur = t.tururi || {};
+  const tiles = [
+    [t.povesti, 'povești spuse'], [t.vizitatori, 'vizitatori (profiluri)'], [t.intrebari, 'întrebări puse'],
+    [(tur.ar || 0) + (tur.personalizat || 0) + (tur.automat || 0), 'tururi pornite'],
+    [t.quizuri, 'quiz-uri'], [t.scor_mediu == null ? '—' : t.scor_mediu + '%', 'scor mediu la quiz'], [t.recunoasteri_fata, 'vizitatori recunoscuți'],
+  ];
+  document.getElementById('tiles').innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join('');
+  const lab = j.zile.map(fmtZi);
+  bar('cZi', lab, j.povesti_pe_zi, { unit: ' povești' });
+  bar('cViz', lab, j.vizitatori_pe_zi, { unit: ' vizitatori', color: '#5a7fc4' });
+  bar('cOra', j.pe_ora.map((_, h) => h + ':00'), j.pe_ora, { unit: ' povești' });
+  const top = j.top.length ? j.top : [{ titlu: 'încă nimic', n: 0 }];
+  bar('cTop', top.map(x => x.titlu.length > 34 ? x.titlu.slice(0, 33) + '…' : x.titlu), top.map(x => x.n), { horiz: true, unit: ' ori' });
+  document.getElementById('tTop').innerHTML = '<tr><th>Exponat</th><th class="n">Prezentări</th></tr>' + j.top.map(x => `<tr><td>${esc(x.titlu)}</td><td class="n">${x.n}</td></tr>`).join('');
+  document.getElementById('qList').innerHTML = j.intrebari_recente.length
+    ? j.intrebari_recente.map(q => `<li>${esc(q.q)}<span>${esc(q.ora)}</span></li>`).join('')
+    : '<li class="empty">Încă nu s-au pus întrebări.</li>';
+}
+document.getElementById('zile').onchange = incarca;
+document.getElementById('ref').onclick = incarca;
+incarca(); setInterval(incarca, 60000);
+</script>
+</body>
+</html>
